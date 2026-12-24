@@ -6,7 +6,7 @@ from pathlib import Path
 START = int(datetime(2000, 1, 1, tzinfo=timezone.utc).timestamp())
 
 
-def parse(payload):
+def parse(payload, now=None):
     res = payload["chart"]["result"][0]
     offset = res["meta"].get("gmtoffset", 0)
     q = res["indicators"]["quote"][0]
@@ -16,6 +16,14 @@ def parse(payload):
             continue
         day = datetime.fromtimestamp(t + offset, timezone.utc).strftime("%Y-%m-%d")
         rows[day] = [day, round(o, 2), round(h, 2), round(l, 2), round(c, 2)]
+    # 아직 장이 끝나지 않은 날은 종가가 아니므로 뺀다
+    end = res["meta"].get("currentTradingPeriod", {}).get("regular", {}).get("end")
+    if end and (now or time.time()) < end:
+        rows.pop(datetime.fromtimestamp(end + offset, timezone.utc).strftime("%Y-%m-%d"), None)
+    # 최신 일봉 확인용 로그
+    meta_t = res["meta"].get("regularMarketTime")
+    print("  원본 끝부분:", list(zip(res["timestamp"][-3:], q["close"][-3:], q["open"][-3:])),
+          "| 현재가", res["meta"].get("regularMarketPrice"), meta_t)
     return [rows[d] for d in sorted(rows)]
 
 
