@@ -4,5 +4,6 @@
   {"symbol": "QLD", "name": "QLD"},
   {"symbol": "SOXX", "name": "SOXX"},
   {"symbol": "GLD", "name": "GLD"},
-  {"symbol": "IBIT", "name": "IBIT"}
+  {"symbol": "IBIT", "name": "IBIT"},
+  {"symbol": "BTC-USD", "name": "BTC"}
 ]

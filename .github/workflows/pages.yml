@@ -5,7 +5,7 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    - cron: "17 22 * * 1-5"  # 하루 1회: 한국·미국장 마감 후 (07:17 KST)
+    - cron: "17 0 * * *"  # 매일 1회 00:17 UTC: 미국장 마감, BTC 일봉(UTC) 확정 후
 
 permissions:
   contents: read
