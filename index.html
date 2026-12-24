@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stochastic Chart · 5 · 10 · 20</title>
+<style>
+  :root{--bg:#fff;--fg:#1c1c1e;--mute:#7a7a80;--grid:#ececef;--line:#b9b9bd;--k:#222}
+  @media (prefers-color-scheme:dark){:root{--bg:#131316;--fg:#e8e8ea;--mute:#8e8e95;--grid:#242429;--line:#4a4a52;--k:#e8e8ea}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.4 system-ui,sans-serif}
+  header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--grid)}
+  select,button,label.file{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:6px;padding:4px 9px;cursor:pointer}
+  option{color:#000}
+  .seg button{border-radius:0;margin-left:-1px}
+  .seg button.on{background:var(--fg);color:var(--bg)}
+  #file{display:none}
+  #info{padding:6px 12px;color:var(--mute);min-height:2.8em;font-variant-numeric:tabular-nums}
+  #notice{padding:6px 12px;background:#e8a33d33;display:none}
+  canvas{display:block;width:100%;touch-action:pan-y}
+</style>
+</head>
+<body>
+<header>
+  <select id="ticker" aria-label="종목"></select>
+  <span class="seg" id="tf"><button data-v="d" class="on">일</button><button data-v="w">주</button><button data-v="m">월</button></span>
+  <span class="seg" id="range"><button data-v="60">60</button><button data-v="120" class="on">120</button><button data-v="240">240</button><button data-v="0">전체</button></span>
+  <label class="file">CSV 열기<input type="file" id="file" accept=".csv"></label>
+</header>
+<div id="notice"></div>
+<div id="info"></div>
+<canvas id="chart"></canvas>
+<script>
+"use strict";
+const MA = [[5,"#e5484d"],[10,"#2f7ed8"],[20,"#e8a33d"]];
+const ST = [[5,3,3,"232,163,61"],[10,6,6,"128,128,128"],[20,12,12,"122,108,230"]];
+const $ = id => document.getElementById(id);
+const state = {daily:[], tf:"d", range:120, hover:null, list:[]};
+
+// ---- 계산 ----
+function sma(a, n){
+  return a.map((_, i) => {
+    if (i < n - 1) return null;
+    let s = 0;
+    for (let j = i - n + 1; j <= i; j++){ if (a[j] == null) return null; s += a[j]; }
+    return s / n;
+  });
+}
+function stochastic(rows, n, m, d){
+  const fast = rows.map((r, i) => {
+    if (i < n - 1) return null;
+    let hi = -Infinity, lo = Infinity;
+    for (let j = i - n + 1; j <= i; j++){ hi = Math.max(hi, rows[j][2]); lo = Math.min(lo, rows[j][3]); }
+    return hi === lo ? 50 : (r[4] - lo) / (hi - lo) * 100;
+  });
+  const k = sma(fast, m);
+  return {k, d: sma(k, d)};
+}
+function resample(rows, tf){
+  if (tf === "d") return rows;
+  const out = []; let key = null;
+  for (const [date,o,h,l,c] of rows){
+    let k = date.slice(0,7);
+    if (tf === "w"){
+      const t = new Date(date + "T00:00:00Z");
+      t.setUTCDate(t.getUTCDate() - (t.getUTCDay() + 6) % 7);
+      k = t.toISOString().slice(0,10);
+    }
+    if (k !== key){ out.push([date,o,h,l,c]); key = k; }
+    else { const b = out[out.length-1]; b[0] = date; b[2] = Math.max(b[2],h); b[3] = Math.min(b[3],l); b[4] = c; }
+  }
+  return out;
+}
+
+// ---- 그리기 ----
+let view = null;
+function draw(){
+  const cv = $("chart"), css = getComputedStyle(document.documentElement);
+  const col = v => css.getPropertyValue(v).trim();
+  const W = cv.clientWidth, H = Math.max(560, innerHeight - cv.getBoundingClientRect().top - 4);
+  const dpr = devicePixelRatio || 1;
+  cv.style.height = H + "px"; cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr);
+  const rows = resample(state.daily, state.tf);
+  if (!rows.length) return;
+  const n = state.range ? Math.min(state.range, rows.length) : rows.length;
+  const from = rows.length - n;
+  const closes = rows.map(r => r[4]);
+  const mas = MA.map(([p]) => sma(closes, p));
+  const sts = ST.map(([a,b,c]) => stochastic(rows, a, b, c));
+  const L = 8, R = 58, plot = W - L - R, step = plot / n;
+  const x = i => L + (i - from + .5) * step;
+  const axis = 20, gap = 14, priceH = (H - axis) * .43, subH = (H - axis - priceH - gap * 3) / 3;
+
+  const line = (arr, y, color, width=1.2) => {
+    g.beginPath(); let pen = false;
+    for (let i = from; i < rows.length; i++){
+      if (arr[i] == null){ pen = false; continue; }
+      pen ? g.lineTo(x(i), y(arr[i])) : g.moveTo(x(i), y(arr[i])); pen = true;
+    }
+    g.strokeStyle = color; g.lineWidth = width; g.stroke();
+  };
+  const hline = (yy, color) => { g.strokeStyle = color; g.lineWidth = 1; g.beginPath(); g.moveTo(L, yy); g.lineTo(W - R, yy); g.stroke(); };
+  g.font = "11px system-ui,sans-serif"; g.textBaseline = "middle";
+
+  // 가격 + 이동평균
+  let lo = Infinity, hi = -Infinity;
+  for (let i = from; i < rows.length; i++){
+    lo = Math.min(lo, rows[i][3], ...mas.map(m => m[i] ?? Infinity));
+    hi = Math.max(hi, rows[i][2], ...mas.map(m => m[i] ?? -Infinity));
+  }
+  const pad = (hi - lo) * .05 || 1; lo -= pad; hi += pad;
+  const py = v => 18 + (hi - v) / (hi - lo) * (priceH - 18);
+  for (let t = 0; t <= 4; t++){
+    const v = lo + (hi - lo) * t / 4;
+    hline(py(v), col("--grid")); g.fillStyle = col("--mute");
+    g.fillText(v.toLocaleString(undefined,{maximumFractionDigits: v > 1000 ? 0 : 2}), W - R + 5, py(v));
+  }
+  const bw = Math.max(1, step * .65);
+  for (let i = from; i < rows.length; i++){
+    const [,o,h,l,c] = rows[i], color = c >= o ? "#e5484d" : "#2f7ed8"; // 한국식: 상승 빨강
+    g.fillStyle = color; g.fillRect(x(i) - .5, py(h), 1, Math.max(1, py(l) - py(h)));
+    g.fillRect(x(i) - bw/2, py(Math.max(o,c)), bw, Math.max(1, Math.abs(py(o) - py(c))));
+  }
+  MA.forEach(([p,color], j) => { line(mas[j], py, color, 1.4); g.fillStyle = color; g.fillText("MA" + p, L + j * 44, 9); });
+
+  // 스토캐스틱 3단
+  ST.forEach(([a,b,c,rgb], j) => {
+    const top = priceH + gap + j * (subH + gap), {k,d} = sts[j];
+    const y = v => top + 6 + (100 - v) / 100 * (subH - 8);
+    // 80 위 / 20 아래 영역 채우기
+    for (const [level, above] of [[80,true],[20,false]]){
+      g.save(); g.beginPath();
+      g.rect(L, above ? y(100) - 2 : y(level), plot, above ? y(level) - y(100) + 2 : y(0) - y(level) + 2); g.clip();
+      g.beginPath(); let first = null, last = null;
+      for (let i = from; i < rows.length; i++){
+        if (k[i] == null) continue;
+        if (first == null){ first = i; g.moveTo(x(i), y(level)); }
+        g.lineTo(x(i), y(k[i])); last = i;
+      }
+      if (first != null){ g.lineTo(x(last), y(level)); g.fillStyle = `rgba(${rgb},.3)`; g.fill(); }
+      g.restore();
+    }
+    for (const level of [80,20]){ hline(y(level), col("--line")); g.fillStyle = col("--mute"); g.fillText(level, W - R + 5, y(level)); }
+    line(k, y, col("--k")); line(d, y, "#e5484d", 1);
+    g.fillStyle = col("--mute"); g.fillText(`Stochastic ${a}-${b}-${c}`, L, top);
+  });
+
+  // 날짜 축
+  g.fillStyle = col("--mute"); g.textAlign = "center";
+  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(plot / 80))));
+  for (let i = from; i < rows.length; i += every)
+    g.fillText(state.tf === "m" ? rows[i][0].slice(0,7) : rows[i][0].slice(2), Math.max(26, x(i)), H - 9);
+  g.textAlign = "left";
+
+  const at = state.hover != null && state.hover >= from && state.hover < rows.length ? state.hover : rows.length - 1;
+  if (state.hover != null){
+    g.setLineDash([3,3]); g.strokeStyle = col("--mute"); g.beginPath(); g.moveTo(x(at), 0); g.lineTo(x(at), H - axis); g.stroke(); g.setLineDash([]);
+  }
+  const f = v => v == null ? "-" : v.toFixed(1);
+  const num = v => v == null ? "-" : v.toLocaleString(undefined,{maximumFractionDigits:2});
+  const r = rows[at];
+  $("info").textContent = `${r[0]}  시 ${num(r[1])} 고 ${num(r[2])} 저 ${num(r[3])} 종 ${num(r[4])}  |  ` +
+    MA.map(([p],j) => `MA${p} ${num(mas[j][at])}`).join("  ") + "  |  " +
+    ST.map(([a],j) => `%K/%D(${a}) ${f(sts[j].k[at])}/${f(sts[j].d[at])}`).join("  ");
+  view = {from, step, L, len: rows.length};
+}
+
+// ---- 데이터 ----
+function notice(msg){ const el = $("notice"); el.textContent = msg; el.style.display = msg ? "block" : "none"; }
+function demo(){
+  let p = 1000, s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
+  const rows = [], t = new Date(Date.UTC(2018,0,1));
+  while (rows.length < 1600){
+    t.setUTCDate(t.getUTCDate() + 1);
+    if (t.getUTCDay() % 6 === 0) continue;
+    const o = p, c = o * (1 + (rnd() - .49) * .035);
+    rows.push([t.toISOString().slice(0,10), o, Math.max(o,c)*(1+rnd()*.01), Math.min(o,c)*(1-rnd()*.01), c]); p = c;
+  }
+  return rows;
+}
+function parseCSV(text){
+  const lines = text.replace(/^\uFEFF/,"").trim().split(/\r?\n/).map(l =>
+    (l.match(/("[^"]*"|[^,]*)(,|$)/g) || []).map(c => c.replace(/,$/,"").replace(/^"|"$/g,"").trim()));
+  const head = lines.shift().map(h => h.toLowerCase());
+  const at = (...names) => head.findIndex(h => names.includes(h));
+  const cols = [at("date","날짜","일자"), at("open","시가"), at("high","고가"), at("low","저가"), at("close","종가")];
+  if (cols.includes(-1)) throw new Error("Date, Open, High, Low, Close (또는 날짜, 시가, 고가, 저가, 종가) 열이 필요합니다");
+  return lines.map(l => {
+    const m = (l[cols[0]] || "").match(/^(\d{4})\D?(\d{1,2})\D?(\d{1,2})/);
+    const v = cols.slice(1).map(i => Number((l[i] || "").replace(/,/g,"")));
+    return m && v.every(n => n > 0) ? [`${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}`, ...v] : null;
+  }).filter(Boolean).sort((a,b) => a[0].localeCompare(b[0]));
+}
+async function load(i){
+  try {
+    const res = await fetch("data/" + state.list[i].file, {cache:"no-cache"});
+    if (!res.ok) throw new Error(res.status);
+    state.daily = await res.json(); state.hover = null; notice(""); draw();
+  } catch (e){ notice("데이터를 불러오지 못했습니다: " + e.message); }
+}
+async function init(){
+  try {
+    const res = await fetch("data/index.json", {cache:"no-cache"});
+    if (!res.ok) throw new Error();
+    state.list = await res.json();
+    state.list.forEach((t, i) => $("ticker").add(new Option(`${t.name} (${t.symbol})`, i)));
+    await load(0);
+  } catch {
+    $("ticker").add(new Option("데모 데이터", ""));
+    state.daily = demo(); notice("데모 데이터(가상)입니다. 실제 시세가 아닙니다."); draw();
+  }
+}
+
+// ---- 이벤트 ----
+$("ticker").onchange = e => e.target.value !== "" && load(+e.target.value);
+for (const id of ["tf","range"]) $(id).onclick = e => {
+  const v = e.target.dataset.v; if (v === undefined) return;
+  state[id] = id === "range" ? +v : v; state.hover = null;
+  [...$(id).children].forEach(b => b.classList.toggle("on", b === e.target)); draw();
+};
+$("file").onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const rows = parseCSV(await file.text());
+    if (!rows.length) throw new Error("읽을 수 있는 행이 없습니다");
+    state.daily = rows; state.hover = null; notice("CSV: " + file.name);
+    $("ticker").add(new Option(file.name, "")); $("ticker").selectedIndex = $("ticker").length - 1; draw();
+  } catch (err){ notice(err.message); }
+  e.target.value = "";
+};
+$("chart").onpointermove = $("chart").onpointerdown = e => {
+  if (!view) return;
+  state.hover = Math.max(view.from, Math.min(view.len - 1, view.from + Math.floor((e.offsetX - view.L) / view.step))); draw();
+};
+$("chart").onpointerleave = () => { state.hover = null; draw(); };
+addEventListener("resize", draw);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+init();
+</script>
+</body>
+</html>
