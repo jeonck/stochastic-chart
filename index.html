@@ -77,7 +77,8 @@ let view = null;
 function draw(){
   const cv = $("chart"), css = getComputedStyle(document.documentElement);
   const col = v => css.getPropertyValue(v).trim();
-  const W = cv.clientWidth, H = Math.max(560, innerHeight - cv.getBoundingClientRect().top - 4);
+  const top0 = cv.getBoundingClientRect().top;
+  const W = cv.clientWidth, H = Math.max(560, innerHeight - top0 - 4);
   const dpr = devicePixelRatio || 1;
   cv.style.height = H + "px"; cv.width = W * dpr; cv.height = H * dpr;
   const g = cv.getContext("2d"); g.scale(dpr, dpr);
@@ -164,6 +165,9 @@ function draw(){
     MA.map(([p],j) => `MA${p} ${num(mas[j][at])}`).join("  ") + "  |  " +
     ST.map(([a],j) => `%K/%D(${a}) ${f(sts[j].k[at])}/${f(sts[j].d[at])}`).join("  ");
   view = {from, step, L, len: rows.length};
+  // 수치 줄이 두 줄로 바뀌면 차트 위치가 밀리므로 높이를 다시 맞춘다
+  const moved = cv.getBoundingClientRect().top;
+  if (Math.abs(moved - top0) > 1) draw();
 }
 
 // ---- 데이터 ----
