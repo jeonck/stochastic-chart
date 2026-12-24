@@ -1,5 +1,8 @@
 [
   {"symbol": "QQQ", "name": "QQQ"},
   {"symbol": "QQQM", "name": "QQQM"},
-  {"symbol": "QLD", "name": "QLD"}
+  {"symbol": "QLD", "name": "QLD"},
+  {"symbol": "SOXX", "name": "SOXX"},
+  {"symbol": "GLD", "name": "GLD"},
+  {"symbol": "IBIT", "name": "IBIT"}
 ]
