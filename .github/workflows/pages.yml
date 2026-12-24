@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: mkdir -p _site && cp index.html _site/
-      - run: python3 scripts/fetch.py _site
+      - run: python3 scripts/fetch.py _site && test -f _site/data/index.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
